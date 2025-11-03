@@ -248,19 +248,37 @@
         }
 
         function parseRoster(sheetData) {
-            // Find date row
+            // Find date row - look for row with numeric day values
             let dateRowIndex = -1;
             for (let i = 0; i < Math.min(10, sheetData.length); i++) {
                 const values = Object.values(sheetData[i]);
-                if (values.includes('1') && values.includes('2') && values.includes('3')) {
+                // Count how many cells contain numbers 1-31
+                let dateCount = 0;
+                for (const val of values) {
+                    if (val === 1 || val === 2 || val === 3 || val === '1' || val === '2' || val === '3') {
+                        dateCount++;
+                    }
+                    // Also check for numeric values or strings that look like days
+                    if (typeof val === 'number' && val >= 1 && val <= 31) dateCount++;
+                    if (typeof val === 'string') {
+                        const num = parseInt(val.trim());
+                        if (!isNaN(num) && num >= 1 && num <= 31) dateCount++;
+                    }
+                }
+                // If we found at least 3 date-like values, this is probably the date row
+                if (dateCount >= 3) {
                     dateRowIndex = i;
                     break;
                 }
             }
 
             if (dateRowIndex === -1) {
-                throw new Error('Could not find date header row');
+                console.error('Failed to find date row. First 10 rows:', sheetData.slice(0, 10));
+                throw new Error('Could not find date header row. Please ensure your Excel has dates (1-31) in a row near the top.');
             }
+            
+            console.log('Found date row at index:', dateRowIndex);
+            console.log('Date row content:', sheetData[dateRowIndex]);
 
             // Map date columns
             const dateRow = sheetData[dateRowIndex];
@@ -269,12 +287,25 @@
             
             for (const [col, value] of Object.entries(dateRow)) {
                 let day = null;
-                if (typeof value === 'string' && value.trim() !== '') {
-                    const match = value.match(/^(\d+)/);
+                
+                // Handle numeric values
+                if (typeof value === 'number') {
+                    day = Math.floor(value);
+                }
+                // Handle string values
+                else if (typeof value === 'string' && value.trim() !== '') {
+                    const trimmed = value.trim();
+                    const match = trimmed.match(/^(\d+)/);
                     if (match) {
                         day = parseInt(match[1]);
+                    } else {
+                        const parsed = parseInt(trimmed);
+                        if (!isNaN(parsed)) {
+                            day = parsed;
+                        }
                     }
                 }
+                
                 if (day && day >= 1 && day <= 31) {
                     dateColumns[col] = baseMonth.clone().date(day).format('YYYY-MM-DD');
                 }
