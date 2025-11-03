@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Crew Roster to SSIM Converter</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/moment.js/2.29.4/moment.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu', 'Cantarell', sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 20px;
+            padding: 40px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+        }
+
+        h1 {
+            color: #667eea;
+            margin-bottom: 10px;
+            font-size: 2.5rem;
+        }
+
+        .subtitle {
+            color: #666;
+            margin-bottom: 30px;
+            font-size: 1.1rem;
+        }
+
+        .upload-area {
+            border: 3px dashed #cbd6e2;
+            border-radius: 15px;
+            padding: 40px;
+            text-align: center;
+            background: #f8f9fa;
+            transition: all 0.3s;
+            margin-bottom: 20px;
+        }
+
+        .upload-area:hover {
+            border-color: #667eea;
+            background: #f0f3ff;
+        }
+
+        input[type="file"] {
+            display: none;
+        }
+
+        .upload-button {
+            display: inline-block;
+            padding: 15px 30px;
+            background: #667eea;
+            color: white;
+            border-radius: 10px;
+            cursor: pointer;
+            font-size: 1.1rem;
+            font-weight: 600;
+            transition: all 0.3s;
+            border: none;
+        }
+
+        .upload-button:hover {
+            background: #5568d3;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
+        }
+
+        #result {
+            margin-top: 20px;
+            padding: 20px;
+            background: #f5f5f5;
+            border-radius: 10px;
+            white-space: pre-wrap;
+            font-family: 'Courier New', monospace;
+            max-height: 400px;
+            overflow-y: auto;
+            display: none;
+        }
+
+        .success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+
+        .download-btn {
+            margin-top: 15px;
+            padding: 12px 25px;
+            background: #00b894;
+            color: white;
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+            font-size: 1rem;
+            font-weight: 600;
+            transition: all 0.3s;
+        }
+
+        .download-btn:hover {
+            background: #00a383;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0, 184, 148, 0.4);
+        }
+
+        .loading {
+            display: none;
+            margin-top: 20px;
+            text-align: center;
+        }
+
+        .spinner {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #667eea;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .info {
+            background: #e7f3ff;
+            border-left: 4px solid #667eea;
+            padding: 15px;
+            margin-bottom: 20px;
+            border-radius: 5px;
+            font-size: 0.9rem;
+            color: #333;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>✈️ Crew Roster Converter</h1>
+        <p class="subtitle">Upload your shift-based roster and download SSIM file</p>
+
+        <div class="info">
+            <strong>📋 Format:</strong> Excel file with dates across top (1-31), crew names down left, section headers like "CAPT EMB 145 FPO"
+        </div>
+
+        <div class="upload-area">
+            <input type="file" id="fileInput" accept=".xlsx,.xls">
+            <label for="fileInput" class="upload-button">📁 Choose Roster File</label>
+            <p style="margin-top: 15px; color: #666;">or drag and drop here</p>
+        </div>
+
+        <div class="loading" id="loading">
+            <div class="spinner"></div>
+            <p style="margin-top: 10px; color: #667eea; font-weight: 600;">Processing roster...</p>
+        </div>
+
+        <div id="result"></div>
+    </div>
+
+    <script>
+        let currentSSIM = '';
+
+        // Drag and drop support
+        const uploadArea = document.querySelector('.upload-area');
+        
+        uploadArea.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            uploadArea.style.borderColor = '#667eea';
+            uploadArea.style.background = '#f0f3ff';
+        });
+
+        uploadArea.addEventListener('dragleave', () => {
+            uploadArea.style.borderColor = '#cbd6e2';
+            uploadArea.style.background = '#f8f9fa';
+        });
+
+        uploadArea.addEventListener('drop', (e) => {
+            e.preventDefault();
+            uploadArea.style.borderColor = '#cbd6e2';
+            uploadArea.style.background = '#f8f9fa';
+            
+            const file = e.dataTransfer.files[0];
+            if (file && (file.name.endsWith('.xlsx') || file.name.endsWith('.xls'))) {
+                processFile(file);
+            } else {
+                showError('Please drop an Excel file (.xlsx or .xls)');
+            }
+        });
+
+        document.getElementById('fileInput').addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                processFile(file);
+            }
+        });
+
+        function processFile(file) {
+            document.getElementById('loading').style.display = 'block';
+            document.getElementById('result').style.display = 'none';
+
+            const reader = new FileReader();
+            
+            reader.onload = (e) => {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, { type: 'array' });
+                    
+                    // Get first sheet
+                    const sheetName = workbook.SheetNames[0];
+                    const sheet = workbook.Sheets[sheetName];
+                    const sheetData = XLSX.utils.sheet_to_json(sheet, { header: 'A', defval: '' });
+                    
+                    // Parse roster
+                    const result = parseRoster(sheetData);
+                    
+                    // Generate SSIM
+                    currentSSIM = generateSSIM(result.pairings);
+                    
+                    displayResults(result);
+                } catch (error) {
+                    showError('Error processing file: ' + error.message);
+                } finally {
+                    document.getElementById('loading').style.display = 'none';
+                }
+            };
+            
+            reader.readAsArrayBuffer(file);
+        }
+
+        function parseRoster(sheetData) {
+            // Find date row
+            let dateRowIndex = -1;
+            for (let i = 0; i < Math.min(10, sheetData.length); i++) {
+                const values = Object.values(sheetData[i]);
+                if (values.includes('1') && values.includes('2') && values.includes('3')) {
+                    dateRowIndex = i;
+                    break;
+                }
+            }
+
+            if (dateRowIndex === -1) {
+                throw new Error('Could not find date header row');
+            }
+
+            // Map date columns
+            const dateRow = sheetData[dateRowIndex];
+            const dateColumns = {};
+            const baseMonth = moment('Nov 2025', 'MMM YYYY');
+            
+            for (const [col, value] of Object.entries(dateRow)) {
+                let day = null;
+                if (typeof value === 'string' && value.trim() !== '') {
+                    const match = value.match(/^(\d+)/);
+                    if (match) {
+                        day = parseInt(match[1]);
+                    }
+                }
+                if (day && day >= 1 && day <= 31) {
+                    dateColumns[col] = baseMonth.clone().date(day).format('YYYY-MM-DD');
+                }
+            }
+
+            // Parse crew
+            const crewRows = sheetData.slice(dateRowIndex + 1);
+            const crewMembers = [];
+            let currentBase = 'UNKNOWN';
+            let currentRole = 'UNKNOWN';
+
+            for (const row of crewRows) {
+                const firstCol = row[Object.keys(row)[0]];
+                
+                if (firstCol && typeof firstCol === 'string') {
+                    const upper = firstCol.toUpperCase();
+                    if (upper.includes('EMB') || upper.includes('145')) {
+                        if (upper.includes('CAPT')) currentRole = 'CAPTAIN';
+                        if (upper.includes('F/O')) currentRole = 'FIRST_OFFICER';
+                        if (upper.includes('FPO')) currentBase = 'FPO';
+                        if (upper.includes('NAS')) currentBase = 'NAS';
+                        continue;
+                    }
+                }
+
+                const name = firstCol ? firstCol.trim() : '';
+                if (name.length < 2 || name.includes('LEGEND') || name.includes('SCHEDULE') || name.includes('EMB')) {
+                    continue;
+                }
+
+                // Get first name from last column
+                const lastCol = Object.keys(row)[Object.keys(row).length - 1];
+                const firstName = row[lastCol] && typeof row[lastCol] === 'string' ? row[lastCol].trim() : '';
+
+                // Parse shifts
+                const shifts = {};
+                for (const [col, date] of Object.entries(dateColumns)) {
+                    const cellValue = row[col];
+                    if (cellValue && cellValue !== '' && typeof cellValue === 'string') {
+                        const shift = cellValue.trim();
+                        if (shift.length > 0 && !['M', 'T', 'W', 'F', 'S'].includes(shift)) {
+                            shifts[date] = shift;
+                        }
+                    }
+                }
+
+                if (Object.keys(shifts).length > 0) {
+                    crewMembers.push({ name, firstName, role: currentRole, base: currentBase, shifts });
+                }
+            }
+
+            // Generate pairings
+            const pairings = generatePairings(crewMembers);
+
+            return { crewMembers, pairings };
+        }
+
+        function generatePairings(crewMembers) {
+            const pairings = [];
+            const bases = {};
+
+            // Group by base
+            for (const crew of crewMembers) {
+                if (!bases[crew.base]) {
+                    bases[crew.base] = { captains: [], firstOfficers: [] };
+                }
+                if (crew.role === 'CAPTAIN') {
+                    bases[crew.base].captains.push(crew);
+                } else if (crew.role === 'FIRST_OFFICER') {
+                    bases[crew.base].firstOfficers.push(crew);
+                }
+            }
+
+            // Match shifts
+            for (const [base, crews] of Object.entries(bases)) {
+                const shiftsByDate = {};
+
+                for (const captain of crews.captains) {
+                    for (const [date, shift] of Object.entries(captain.shifts)) {
+                        if (!shiftsByDate[date]) shiftsByDate[date] = {};
+                        if (!shiftsByDate[date][shift]) {
+                            shiftsByDate[date][shift] = { captains: [], firstOfficers: [] };
+                        }
+                        shiftsByDate[date][shift].captains.push(captain);
+                    }
+                }
+
+                for (const fo of crews.firstOfficers) {
+                    for (const [date, shift] of Object.entries(fo.shifts)) {
+                        if (!shiftsByDate[date]) shiftsByDate[date] = {};
+                        if (!shiftsByDate[date][shift]) {
+                            shiftsByDate[date][shift] = { captains: [], firstOfficers: [] };
+                        }
+                        shiftsByDate[date][shift].firstOfficers.push(fo);
+                    }
+                }
+
+                // Create pairings
+                for (const [date, shifts] of Object.entries(shiftsByDate)) {
+                    for (const [shift, crew] of Object.entries(shifts)) {
+                        if (crew.captains.length > 0 && crew.firstOfficers.length > 0) {
+                            for (const captain of crew.captains) {
+                                for (const fo of crew.firstOfficers) {
+                                    pairings.push({
+                                        date,
+                                        base,
+                                        shift,
+                                        captain: captain.firstName || captain.name.split('.').pop(),
+                                        firstOfficer: fo.firstName || fo.name.split('.').pop()
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            return pairings;
+        }
+
+        function generateSSIM(pairings) {
+            const lines = [];
+            for (const p of pairings) {
+                const date = p.date.replace(/-/g, '');
+                lines.push(`P|${date}|${p.base}|${p.shift}|Captain:${p.captain}|FirstOfficer:${p.firstOfficer}`);
+            }
+            return lines.join('\n');
+        }
+
+        function displayResults(result) {
+            const resultDiv = document.getElementById('result');
+            resultDiv.style.display = 'block';
+            resultDiv.className = 'success';
+
+            let output = `✅ Success!\n\n`;
+            output += `Crew Members: ${result.crewMembers.length}\n`;
+            output += `Pairings: ${result.pairings.length}\n\n`;
+            output += `=== Sample Pairings (First 5) ===\n\n`;
+
+            result.pairings.slice(0, 5).forEach(p => {
+                output += `${p.date} | ${p.base} | ${p.shift}\n`;
+                output += `Captain: ${p.captain} + F/O: ${p.firstOfficer}\n\n`;
+            });
+
+            if (result.pairings.length > 5) {
+                output += `... and ${result.pairings.length - 5} more pairings\n`;
+            }
+
+            resultDiv.textContent = output;
+
+            // Add download button
+            const downloadBtn = document.createElement('button');
+            downloadBtn.className = 'download-btn';
+            downloadBtn.textContent = `📥 Download SSIM File (${result.pairings.length} pairings)`;
+            downloadBtn.onclick = downloadSSIM;
+            resultDiv.appendChild(downloadBtn);
+        }
+
+        function downloadSSIM() {
+            const blob = new Blob([currentSSIM], { type: 'text/plain' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `crew_roster_${Date.now()}.ssim`;
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+
+        function showError(message) {
+            const resultDiv = document.getElementById('result');
+            resultDiv.style.display = 'block';
+            resultDiv.className = 'error';
+            resultDiv.textContent = '❌ ' + message;
+            document.getElementById('loading').style.display = 'none';
+        }
+    </script>
+</body>
+</html>
